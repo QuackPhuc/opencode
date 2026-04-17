@@ -56,3 +56,38 @@ Agent thực hiện hành động thông qua các "Tools" (`packages/opencode/sr
 
 ## 7. Tổng Kết
 OpenCode là một kho tàng tham khảo xuất sắc về cách xây dựng nền tảng Agent-based linh hoạt và bền vững. Việc decouple UI khỏi Core Execution, quản lý quyền truy cập cực đoan theo tầng Agent, và xử lý side-effects bằng functional programming (Effect-TS) giúp mã nguồn của hệ thống rất vững chắc (robust). Đây là template hoàn hảo cho bất kỳ ai muốn tự xây dựng một công cụ LLM-based tích hợp sâu vào OS và File System.
+
+### Chi Tiết Từng Agent (`agent.ts`)
+1. **`build`** (Primary Agent):
+   - Vai trò: Agent mặc định cho các công việc phát triển, viết code.
+   - Permissions: Được phép truy cập vào hầu hết mọi tools, kể cả các tools thay đổi nội dung file (`edit`, `write`, `patch`) và thực thi bash script. Quyền lực mạnh nhất.
+2. **`plan`** (Primary Agent):
+   - Vai trò: Lên kế hoạch, khám phá codebase và đặt câu hỏi. Không thực hiện việc thay đổi mã nguồn.
+   - Permissions: Bị từ chối (`deny`) mọi tool có khả năng chỉnh sửa. Yêu cầu permission (`ask`) trước khi được chạy bash script. Phù hợp để review lỗi hoặc tóm tắt code mà không lo LLM ghi đè file hỏng.
+3. **`explore`** (Sub-agent):
+   - Vai trò: Chuyên gia tìm kiếm tốc độ cao. Dùng khi user/system cần traverse codebase nhanh chóng để tìm files/hàm.
+   - Permissions: Cấm hầu hết (`* deny`) ngoại trừ các lệnh search: `grep`, `glob`, `read`, `bash` (cho ls/find), `codesearch`, `websearch`.
+4. **`general`** (Sub-agent):
+   - Vai trò: Xử lý các task đa bước phức tạp hoặc nghiên cứu vấn đề rộng.
+   - Permissions: Rộng rãi, ngoại trừ không được ghi Todo (`todowrite: deny`).
+5. **Các Agent nội bộ (Internal/Hidden Agents)**:
+   - **`compaction`**, **`title`**, **`summary`**: Các agent chuyên biệt được sử dụng nội bộ để xử lý vòng đời của session: tạo tóm tắt log, nén bớt token khi context quá dài, đặt tên title cho cuộc hội thoại.
+
+### Chi Tiết Từng Tool (`src/tool/*`)
+1. **Tool Thao tác Hệ thống & File (`bash.ts`, `read.ts`, `edit.ts`, `write.ts`, `apply_patch.ts`)**:
+   - `bash`: Cho phép LLM thực thi trực tiếp các command Unix/Windows trên terminal nội bộ của OpenCode.
+   - `read`: Đọc nội dung file với xử lý syntax highlighter và truncate (khi file quá lớn).
+   - `edit` / `write` / `apply_patch`: Các tool cho phép AI ghi nội dung, cập nhật trực tiếp vào file. Sử dụng Diff pattern để chỉ thay thế đúng dòng cần thiết thay vì ghi toàn bộ file, rất tiết kiệm token.
+2. **Tool Tìm kiếm (`grep.ts`, `glob.ts`, `codesearch.ts`)**:
+   - `grep`: Wrap lệnh Ripgrep cục bộ, cho ra kết quả cực nhanh.
+   - `glob`: Wrap lại lệnh tìm đường dẫn file dựa vào ký tự đại diện wildcard (`**/*.ts`).
+   - `codesearch`: Tìm kiếm codebase.
+3. **Tool Web & Mở rộng (`webfetch.ts`, `websearch.ts`, `mcp-exa.ts`)**:
+   - `webfetch`: Lấy nội dung từ url (scraping dạng văn bản, đọc tài liệu online).
+   - `websearch`: Tìm kiếm thông tin mở qua search engine (hữu ích để search debug error).
+   - MCP tools (`mcp-exa.ts`): Cung cấp tính năng cắm rút mở rộng Model Context Protocol (VD kết nối Jira, Github, v.v. qua open standard).
+4. **Tool Chuyên môn & Quy trình (`skill.ts`, `plan.ts`, `task.ts`, `question.ts`)**:
+   - `skill`: Cho phép agent "load" một bộ skill template cụ thể (VD skill về review React code) để inject vào system prompt.
+   - `task`: Sub-agent routing. Cho phép Agent chính "triệu hồi" (delegate) công việc cho Agent phụ (như `explore`, `general`). Rất quan trọng để tối ưu hóa parallel multi-agent execution.
+   - `question`: Yêu cầu input từ con người khi AI gặp bế tắc.
+   - `plan`: Tool hỗ trợ chuyển đổi state/mode giữa các chế độ plan và execute.
